@@ -4,15 +4,15 @@ namespace BibliotecaMenu.Models
 {
     public class Libro
     {
-        // CONTADOR ESTÁTICO GLOBAL (Para generar IDs automáticos)
-        private static int contadorIsbn = 100;
+        
 
         //PROPIEDADES
-        public string Id {get; set;} = string.Empty;
+        public long Id {get; set;}
+        public string Isbn { get; set; } = string.Empty;
         public string Titulo {get; set;} = string.Empty;
-         public string Autor {get; set;} = string.Empty;
+        public string Autor {get; set;} = string.Empty;
         public string Categoria {get; set;} = string.Empty;
-         public int Anio {get; set;}
+        public int Anio {get; set;}
         public bool Disponible {get; set;} = true;
         
         // CONSTRUCTOR VACIO
@@ -21,11 +21,10 @@ namespace BibliotecaMenu.Models
         }
 
         //CONSTRUCTOR COMPLETO
-        public Libro( string titulo, string autor, string categoria, int anio )
+        public Libro(string isbn, string titulo, string autor, string categoria, int anio )
         {
-            contadorIsbn++;
-            Id = "LIB-" + contadorIsbn;
-
+            
+            Isbn = isbn;
             Titulo = titulo;
             Autor = autor;
             Categoria = categoria;
@@ -47,6 +46,7 @@ namespace BibliotecaMenu.Models
   DETALLE COMPLETO DE LIBRO
   ===========================
   - ID: {Id}
+  - Isbn: {Isbn}
   - Titulo: {Titulo}
   - Autor: {Autor}
   - Categoria: {Categoria}
