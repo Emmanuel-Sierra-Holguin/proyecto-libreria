@@ -4,11 +4,10 @@ namespace BibliotecaMenu.Models
 {
     public class Usuario
     {
-        // CONTADOR ESTÁTICO GLOBAL (Para generar IDs automáticos)
-        private static int contadorUsuario = 100;
-
+ 
         //PROPIEDADES
-        public string Id {get; set;} = string.Empty;
+        public long Id {get; set;}
+        public string Documento {get; set;} = string.Empty;
         public string Nombre {get; set;} = string.Empty;
         public string Correo {get; set;} = string.Empty;
         public string Telefono {get; set;} = string.Empty;
@@ -20,11 +19,9 @@ namespace BibliotecaMenu.Models
         }
 
         //CONSTRUCTOR COMPLETO
-        public Usuario(string nombre,string correo,string telefono)
+        public Usuario(string documento, string nombre,string correo,string telefono)
         {
-            contadorUsuario++;
-            Id = "USU-" + contadorUsuario;
-
+            Documento = documento;
             Nombre = nombre;
             Correo = correo;
             Telefono = telefono;
@@ -44,6 +41,7 @@ namespace BibliotecaMenu.Models
   DETALLE COMPLETO DE USUARIO
   ===========================
   - ID: {Id}
+  - Documento: {Documento}
   - Nombre: {Nombre}
   - Correo: {Correo}
   - Telefono: {Telefono}
