@@ -47,6 +47,7 @@ namespace BibliotecaMenu.Data
           isbn TEXT NOT NULL UNIQUE,
           titulo TEXT NOT NULL CHECK(length(trim(titulo)) > 0),
           autor TEXT NOT NULL,
+          categoria TEXT NOT NULL,
           anio INTEGER NOT NULL CHECK(anio > 0),
           disponible INTEGER NOT NULL DEFAULT 1 CHECK(disponible IN (0, 1))
           ) STRICT;";
