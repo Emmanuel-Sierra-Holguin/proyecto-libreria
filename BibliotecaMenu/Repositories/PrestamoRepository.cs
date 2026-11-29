@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using BibliotecaMenu.Data;
 using BibliotecaMenu.Models;
+using BibliotecaMenu.Services;
 using Microsoft.Data.Sqlite;
 
 namespace BibliotecaMenu.Repositories
@@ -32,7 +33,9 @@ namespace BibliotecaMenu.Repositories
             command.Parameters.AddWithValue("@fecha_prestamo", prestamo.FechaInicio.ToString("o", CultureInfo.InvariantCulture));
             command.Parameters.AddWithValue("@fecha_limite", prestamo.FechaLimite.ToString("o", CultureInfo.InvariantCulture));
             command.Parameters.AddWithValue("@fecha_devolucion",
-            prestamo.FechaDevolucion.HasValue ? prestamo.FechaDevolucion.Value.ToString("o", CultureInfo.InvariantCulture) : DBNull.Value);
+                prestamo.FechaDevolucion.HasValue
+                    ? prestamo.FechaDevolucion.Value.ToString("o", CultureInfo.InvariantCulture)
+                    : DBNull.Value);
             command.Parameters.AddWithValue("@estado", prestamo.Estado.ToString());
 
             object? result = command.ExecuteScalar();
@@ -129,7 +132,9 @@ namespace BibliotecaMenu.Repositories
             command.Parameters.AddWithValue("@fecha_prestamo", prestamo.FechaInicio.ToString("o", CultureInfo.InvariantCulture));
             command.Parameters.AddWithValue("@fecha_limite", prestamo.FechaLimite.ToString("o", CultureInfo.InvariantCulture));
             command.Parameters.AddWithValue("@fecha_devolucion",
-                prestamo.FechaDevolucion.HasValue ? prestamo.FechaDevolucion.Value.ToString("o", CultureInfo.InvariantCulture) : DBNull.Value);
+                prestamo.FechaDevolucion.HasValue
+                    ? prestamo.FechaDevolucion.Value.ToString("o", CultureInfo.InvariantCulture)
+                    : DBNull.Value);
             command.Parameters.AddWithValue("@estado", prestamo.Estado.ToString());
 
             int filasAfectadas = command.ExecuteNonQuery();
@@ -149,6 +154,149 @@ namespace BibliotecaMenu.Repositories
 
             int filasAfectadas = command.ExecuteNonQuery();
             return filasAfectadas > 0;
+        }
+
+        public long CrearConTransaccion(Prestamo prestamo)
+        {
+            const string sqlInsertPrestamo = @"
+                INSERT INTO prestamos (libro_id, usuario_id, fecha_prestamo, fecha_limite, fecha_devolucion, estado)
+                VALUES (@libro_id, @usuario_id, @fecha_prestamo, @fecha_limite, @fecha_devolucion, @estado)
+                RETURNING id;";
+
+            const string sqlMarcarLibroNoDisponible = @"
+                UPDATE libros
+                SET disponible = 0
+                WHERE id = @libro_id AND disponible = 1;";
+
+            using var connection = _database.GetConnection();
+            using var transaction = connection.BeginTransaction();
+
+            try
+            {
+                long nuevoId;
+                using (var cmdInsert = connection.CreateCommand())
+                {
+                    cmdInsert.Transaction = transaction;
+                    cmdInsert.CommandText = sqlInsertPrestamo;
+
+                    cmdInsert.Parameters.AddWithValue("@libro_id", prestamo.LibroId);
+                    cmdInsert.Parameters.AddWithValue("@usuario_id", prestamo.UsuarioId);
+                    cmdInsert.Parameters.AddWithValue("@fecha_prestamo", prestamo.FechaInicio.ToString("o", CultureInfo.InvariantCulture));
+                    cmdInsert.Parameters.AddWithValue("@fecha_limite", prestamo.FechaLimite.ToString("o", CultureInfo.InvariantCulture));
+                    cmdInsert.Parameters.AddWithValue("@fecha_devolucion",
+                        prestamo.FechaDevolucion.HasValue
+                            ? prestamo.FechaDevolucion.Value.ToString("o", CultureInfo.InvariantCulture)
+                            : DBNull.Value);
+                    cmdInsert.Parameters.AddWithValue("@estado", EstadoPrestamo.Activo.ToString());
+
+                    object? result = cmdInsert.ExecuteScalar();
+                    nuevoId = result is null or DBNull ? 0L : Convert.ToInt64(result, CultureInfo.InvariantCulture);
+                }
+
+                if (nuevoId <= 0)
+                {
+                    throw new InvalidOperationException("No se pudo insertar el préstamo.");
+                }
+
+                using (var cmdUpdateLibro = connection.CreateCommand())
+                {
+                    cmdUpdateLibro.Transaction = transaction;
+                    cmdUpdateLibro.CommandText = sqlMarcarLibroNoDisponible;
+                    cmdUpdateLibro.Parameters.AddWithValue("@libro_id", prestamo.LibroId);
+
+                    int filasLibro = cmdUpdateLibro.ExecuteNonQuery();
+                    if (filasLibro <= 0)
+                    {
+                        throw new LibroNoDisponibleException("El libro no existe o ya se encuentra prestado.");
+                    }
+                }
+
+                transaction.Commit();
+                return nuevoId;
+            }
+            catch
+            {
+                transaction.Rollback();
+                throw;
+            }
+        }
+
+        public bool RegistrarDevolucionConTransaccion(long prestamoId, DateTime fechaDevolucion)
+        {
+            const string sqlObtenerLibro = @"
+                SELECT libro_id
+                FROM prestamos
+                WHERE id = @id AND lower(estado) <> 'devuelto';";
+
+            const string sqlActualizarPrestamo = @"
+                UPDATE prestamos
+                SET fecha_devolucion = @fecha_devolucion,
+                    estado = @estado
+                WHERE id = @id;";
+
+            const string sqlMarcarLibroDisponible = @"
+                UPDATE libros
+                SET disponible = 1
+                WHERE id = @libro_id;";
+
+            using var connection = _database.GetConnection();
+            using var transaction = connection.BeginTransaction();
+
+            try
+            {
+                long libroId;
+                using (var cmdSelect = connection.CreateCommand())
+                {
+                    cmdSelect.Transaction = transaction;
+                    cmdSelect.CommandText = sqlObtenerLibro;
+                    cmdSelect.Parameters.AddWithValue("@id", prestamoId);
+
+                    object? libroObj = cmdSelect.ExecuteScalar();
+                    if (libroObj is null or DBNull)
+                    {
+                        transaction.Rollback();
+                        return false;
+                    }
+
+                    libroId = Convert.ToInt64(libroObj, CultureInfo.InvariantCulture);
+                }
+
+                using (var cmdUpdatePrestamo = connection.CreateCommand())
+                {
+                    cmdUpdatePrestamo.Transaction = transaction;
+                    cmdUpdatePrestamo.CommandText = sqlActualizarPrestamo;
+                    cmdUpdatePrestamo.Parameters.AddWithValue("@id", prestamoId);
+                    cmdUpdatePrestamo.Parameters.AddWithValue("@fecha_devolucion", fechaDevolucion.ToString("o", CultureInfo.InvariantCulture));
+                    cmdUpdatePrestamo.Parameters.AddWithValue("@estado", EstadoPrestamo.Devuelto.ToString());
+
+                    int filasPrestamo = cmdUpdatePrestamo.ExecuteNonQuery();
+                    if (filasPrestamo <= 0)
+                    {
+                        throw new InvalidOperationException("No se pudo actualizar el estado del préstamo.");
+                    }
+                }
+
+                using (var cmdUpdateLibro = connection.CreateCommand())
+                {
+                    cmdUpdateLibro.Transaction = transaction;
+                    cmdUpdateLibro.CommandText = sqlMarcarLibroDisponible;
+                    cmdUpdateLibro.Parameters.AddWithValue("@libro_id", libroId);
+
+                    int filasLibro = cmdUpdateLibro.ExecuteNonQuery();
+                    if (filasLibro <= 0)
+                    {
+                        throw new InvalidOperationException("No se pudo actualizar la disponibilidad del libro.");
+                    }
+                }
+
+                transaction.Commit();
+                return true;
+            }
+            catch
+            {
+                transaction.Rollback();
+                throw;
+            }
         }
     }
 }
