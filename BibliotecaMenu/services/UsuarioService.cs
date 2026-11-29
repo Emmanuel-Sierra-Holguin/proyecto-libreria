@@ -1,120 +1,101 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using BibliotecaMenu.Models;
+using BibliotecaMenu.Repositories;
 
 namespace BibliotecaMenu.Services
 {
     public class UsuarioService
     {
-        // LISTA PRIVADA
-        private List<Usuario> usuarios = new List<Usuario>();
-        
-               // AGREGAR USUARIO
-        public void AgregarUsuario(Usuario usuario)
+        private readonly IUsuarioRepository _usuarioRepository;
+
+        public UsuarioService(IUsuarioRepository usuarioRepository)
         {
-            if(usuario != null)
-            {
-                usuarios.Add(usuario);
-            }
-        } 
-         // OBTENER TODOS LOS USUARIOS
-        public List<Usuario> ObtenerTodos()
-        {
-            return usuarios;
+            _usuarioRepository = usuarioRepository;
         }
-         // BUSQUEDAS POR CRITERIO
-        public Usuario? BuscarPorId(string id)
+
+        // AGREGAR USUARIO
+        public long AgregarUsuario(Usuario usuario)
         {
-            foreach (Usuario usuario in usuarios)
+            if (usuario == null)
             {
-                if (usuario.Id.ToLower() == id.ToLower())
-                {
-                    return usuario;
-                }
+                throw new ArgumentNullException(nameof(usuario));
             }
 
-            return null;
+            return _usuarioRepository.Crear(usuario);
+        }
+
+        // OBTENER TODOS LOS USUARIOS
+        public List<Usuario> ObtenerTodos()
+        {
+            return _usuarioRepository.ObtenerTodos().ToList();
+        }
+
+        // BUSQUEDAS POR CRITERIO
+        public Usuario? BuscarPorId(long id)
+        {
+            return _usuarioRepository.ObtenerPorId(id);
         }
 
         public List<Usuario> BuscarPorNombre(string nombre)
         {
-            List<Usuario> resultados = new List<Usuario>();
-
-            foreach (Usuario usuario in usuarios)
+            string filtro = (nombre ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(filtro))
             {
-                if (usuario.Nombre.ToLower().Contains(nombre.ToLower()))
-                {
-                    resultados.Add(usuario);
-                }
+                return new List<Usuario>();
             }
 
-            return resultados;
+            return _usuarioRepository.ObtenerTodos()
+                .Where(usuario => (usuario.Nombre ?? string.Empty)
+                    .Contains(filtro, StringComparison.OrdinalIgnoreCase))
+                .ToList();
         }
-           // ACTUALIZAR USUARIO
-        public bool ActualizarUsuario(string id, string nuevoNombre, string nuevoCorreo, string nuevoTelefono)
+
+        // ACTUALIZAR USUARIO
+        public bool ActualizarUsuario(long id, string nuevoNombre, string nuevoCorreo, string nuevoTelefono)
         {
-            Usuario? usuarioEncontrado = BuscarPorId(id);
-
-            if (usuarioEncontrado != null)
+            Usuario? usuarioEncontrado = _usuarioRepository.ObtenerPorId(id);
+            if (usuarioEncontrado == null)
             {
-                usuarioEncontrado.Nombre = nuevoNombre;
-                usuarioEncontrado.Correo = nuevoCorreo;
-                usuarioEncontrado.Telefono = nuevoTelefono;
-                return true;
+                return false;
             }
 
-            return false;
+            usuarioEncontrado.Nombre = nuevoNombre ?? string.Empty;
+            usuarioEncontrado.Correo = nuevoCorreo ?? string.Empty;
+            usuarioEncontrado.Telefono = nuevoTelefono ?? string.Empty;
+
+            return _usuarioRepository.Actualizar(usuarioEncontrado);
         }
-          //ELIMINAR USUARIO POR ID
-        public bool EliminarUsuario(string id)
+
+        // ELIMINAR USUARIO POR ID
+        public bool EliminarUsuario(long id)
         {
-            Usuario? usuarioEncontrado = BuscarPorId(id);
-
-            if(usuarioEncontrado != null)
-            {
-                usuarios.Remove(usuarioEncontrado);
-                return true;
-            }
-            return false;
+            return _usuarioRepository.Eliminar(id);
         }
+
         // ORDENAR POR NOMBRE
         public List<Usuario> OrdenarPorNombre()
         {
-            // Hacemos una copia de la lista para no desordenar la original
-            List<Usuario> listaOrdenada = new List<Usuario>(usuarios);
-            listaOrdenada.Sort((a, b) => string.Compare(a.Nombre, b.Nombre, StringComparison.OrdinalIgnoreCase));
-            return listaOrdenada;
+            return _usuarioRepository.ObtenerTodos()
+                .OrderBy(usuario => usuario.Nombre ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
+
         // KPI (Contadores)
         public int TotalUsuarios()
         {
-            return usuarios.Count;
+            return _usuarioRepository.ObtenerTodos().Count;
         }
 
         public int UsuarioActivo()
         {
-            int contador = 0;
-            foreach (Usuario usuario in usuarios)
-            {
-                if(usuario.Activo == true)
-                {
-                    contador++;
-                }
-            }
-            return contador;
+            return _usuarioRepository.ObtenerTodos().Count(usuario => usuario.Activo);
         }
 
         public int UsuarioDesactivado()
         {
-            int contador = 0;
-            foreach (Usuario usuario in usuarios)
-            {
-                if(usuario.Activo == false)
-                {
-                    contador++;
-                }
-            }
-            return contador;
+            return _usuarioRepository.ObtenerTodos().Count(usuario => !usuario.Activo);
         }
     }
 }
