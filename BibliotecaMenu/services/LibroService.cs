@@ -1,138 +1,138 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using BibliotecaMenu.Data;
 using BibliotecaMenu.Models;
+using BibliotecaMenu.Repositories;
 
 namespace BibliotecaMenu.Services
 {
     public class LibroService
     {
-        // LISTA PRIVADA
-        private List<Libro> libros = new List<Libro>();
+        private readonly ILibroRepository _libroRepository;
+        private readonly Database _database;
+
+        public LibroService(ILibroRepository libroRepository, Database database)
+        {
+            _libroRepository = libroRepository;
+            _database = database;
+        }
 
         // AGREGAR LIBRO
-        public void AgregarLibro(Libro libro)
+        public long AgregarLibro(Libro libro)
         {
-            if(libro != null)
+            if (libro == null)
             {
-                libros.Add(libro);
+                throw new ArgumentNullException(nameof(libro));
             }
-        } 
+
+            return _libroRepository.Crear(libro);
+        }
+
         // OBTENER TODOS LOS LIBROS
         public List<Libro> ObtenerTodos()
         {
-            return libros;
+            return _libroRepository.ObtenerTodos().ToList();
         }
+
         // BUSQUEDAS POR CRITERIO
-        public Libro? BuscarPorId(string id)
+        public Libro? BuscarPorId(long id)
         {
-            foreach(Libro libro in libros)
-            {
-                if(libro.Id.ToLower() == id.ToLower())
-                {
-                    return libro;
-                }
-            }
-            return null;
+            return _libroRepository.ObtenerPorId(id);
         }
+
         public List<Libro> BuscarPorTitulo(string titulo)
         {
-            List<Libro> resultados = new List<Libro>();
-
-            foreach (Libro libro in libros)
+            string filtro = (titulo ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(filtro))
             {
-                if (libro.Titulo.ToLower().Contains(titulo.ToLower()))
-                {
-                    resultados.Add(libro);
-                }
+                return new List<Libro>();
             }
 
-            return resultados;
+            return _libroRepository.ObtenerTodos()
+                .Where(libro => (libro.Titulo ?? string.Empty)
+                    .Contains(filtro, StringComparison.OrdinalIgnoreCase))
+                .ToList();
         }
 
-         public List<Libro> BuscarPorAutor(string autor)
+        public List<Libro> BuscarPorAutor(string autor)
         {
-            List<Libro> resultados = new List<Libro>();
-
-            foreach (Libro libro in libros)
+            string filtro = (autor ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(filtro))
             {
-                if (libro.Autor.ToLower().Contains(autor.ToLower()))
-                {
-                    resultados.Add(libro);
-                }
+                return new List<Libro>();
             }
 
-            return resultados;
+            return _libroRepository.ObtenerTodos()
+                .Where(libro => (libro.Autor ?? string.Empty)
+                    .Contains(filtro, StringComparison.OrdinalIgnoreCase))
+                .ToList();
         }
+
         // ACTUALIZAR LIBRO
-        public bool ActualizarLibro(string id, string nuevoTitulo, string nuevoAutor, string nuevaCategoria, int nuevoAnio)
+        public bool ActualizarLibro(long id, string nuevoTitulo, string nuevoAutor, string nuevaCategoria, int nuevoAnio)
         {
-            Libro? libroEncontrado = BuscarPorId(id);
-
-            if (libroEncontrado != null)
+            Libro? libroExistente = _libroRepository.ObtenerPorId(id);
+            if (libroExistente == null)
             {
-                libroEncontrado.Titulo = nuevoTitulo;
-                libroEncontrado.Autor = nuevoAutor;
-                libroEncontrado.Categoria = nuevaCategoria;
-                libroEncontrado.Anio = nuevoAnio;
-                return true;
+                return false;
             }
 
-            return false;
+            libroExistente.Titulo = nuevoTitulo ?? string.Empty;
+            libroExistente.Autor = nuevoAutor ?? string.Empty;
+            libroExistente.Categoria = nuevaCategoria ?? string.Empty;
+            libroExistente.Anio = nuevoAnio;
+
+            return _libroRepository.Actualizar(libroExistente);
         }
 
-        //ELIMINAR LIBRO POR ID
-        public bool EliminarLibro(string id)
+        // ELIMINAR LIBRO POR ID
+        public bool EliminarLibro(long id)
         {
-            Libro? libroEncontrado = BuscarPorId(id);
-
-            if(libroEncontrado != null)
-            {
-                libros.Remove(libroEncontrado);
-                return true;
-            }
-            return false;
+            return _libroRepository.Eliminar(id);
         }
-        
-        // ORDENAR POR AÑO 
-       // ORDENAR POR AÑO (Mayor a menor)
+
+        // ORDENAR POR AÑO (Mayor a menor)
         public List<Libro> OrdenarPorAnio()
         {
-            // Hacemos una copia de la lista para no desordenar la original
-            List<Libro> listaOrdenada = new List<Libro>(libros);
-            listaOrdenada.Sort((a, b) => b.Anio.CompareTo(a.Anio));
-            return listaOrdenada;
+            return _libroRepository.ObtenerTodos()
+                .OrderByDescending(libro => libro.Anio)
+                .ToList();
         }
-        // KPI (Contadores)
+
+        // KPIs (Contadores con ExecuteScalar en SQLite)
         public int TotalLibros()
         {
-            return libros.Count;
+            const string sql = "SELECT COUNT(*) FROM libros;";
+
+            using var connection = _database.GetConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+
+            object? result = command.ExecuteScalar();
+            return result is null or DBNull
+                ? 0
+                : Convert.ToInt32(result, CultureInfo.InvariantCulture);
         }
 
         public int LibrosDisponibles()
         {
-            int contador = 0;
-            foreach (Libro libro in libros)
-            {
-                if(libro.Disponible)
-                {
-                    contador++;
-                }
-            }
-            return contador;
+            const string sql = "SELECT COUNT(*) FROM libros WHERE disponible = 1;";
+
+            using var connection = _database.GetConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+
+            object? result = command.ExecuteScalar();
+            return result is null or DBNull
+                ? 0
+                : Convert.ToInt32(result, CultureInfo.InvariantCulture);
         }
 
         public int LibrosPrestados()
         {
-            int contador = 0;
-            foreach (Libro libro in libros)
-            {
-                if(!libro.Disponible)
-                {
-                    contador++;
-                }
-            }
-            return contador;
+            return _libroRepository.ObtenerTodos().Count(libro => !libro.Disponible);
         }
-
     }
 }
