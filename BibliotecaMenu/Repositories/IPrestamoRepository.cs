@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using BibliotecaMenu.Models;
 
@@ -10,5 +11,7 @@ namespace BibliotecaMenu.Repositories
         Prestamo? ObtenerPorId(long id);
         bool Actualizar(Prestamo prestamo);
         bool Eliminar(long id);
+        long CrearConTransaccion(Prestamo prestamo);
+        bool RegistrarDevolucionConTransaccion(long prestamoId, DateTime fechaDevolucion);
     }
 }

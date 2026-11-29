@@ -8,6 +8,24 @@ using BibliotecaMenu.Repositories;
 
 namespace BibliotecaMenu.Services
 {
+    public class LibroNoDisponibleException : Exception
+    {
+        public LibroNoDisponibleException()
+            : base("El libro no está disponible para préstamo.")
+        {
+        }
+
+        public LibroNoDisponibleException(string message)
+            : base(message)
+        {
+        }
+
+        public LibroNoDisponibleException(string message, Exception innerException)
+            : base(message, innerException)
+        {
+        }
+    }
+
     public class PrestamoService
     {
         private readonly IPrestamoRepository _prestamoRepository;
@@ -24,21 +42,26 @@ namespace BibliotecaMenu.Services
             _database = database;
         }
 
-        // CREAR / REGISTRAR PRESTAMO
+        // CREAR / REGISTRAR PRESTAMO (TRANSACCIONAL)
         public bool CrearPrestamo(Libro libro, Usuario usuario, int diasPlazo = 7)
         {
             if (libro == null || usuario == null)
             {
-                return false;
+                throw new ArgumentException("El libro y el usuario son obligatorios.");
             }
 
-            if (!usuario.Activo || !libro.Disponible)
+            if (!usuario.Activo)
             {
-                return false;
+                throw new InvalidOperationException("El usuario está inactivo y no puede solicitar préstamos.");
+            }
+
+            if (!libro.Disponible)
+            {
+                throw new LibroNoDisponibleException($"El libro '{libro.Titulo ?? string.Empty}' no está disponible.");
             }
 
             Prestamo nuevoPrestamo = new Prestamo(libro, usuario, diasPlazo);
-            long idCreado = _prestamoRepository.Crear(nuevoPrestamo);
+            long idCreado = _prestamoRepository.CrearConTransaccion(nuevoPrestamo);
             if (idCreado <= 0)
             {
                 return false;
@@ -46,7 +69,6 @@ namespace BibliotecaMenu.Services
 
             nuevoPrestamo.Id = idCreado;
             libro.Disponible = false;
-            _libroRepository.Actualizar(libro);
             return true;
         }
 
@@ -139,7 +161,7 @@ namespace BibliotecaMenu.Services
                 .ToList();
         }
 
-        // REGISTRAR DEVOLUCION
+        // REGISTRAR DEVOLUCION (TRANSACCIONAL)
         public bool RegistrarDevolucion(long idPrestamo)
         {
             Prestamo? encontrado = _prestamoRepository.ObtenerPorId(idPrestamo);
@@ -153,24 +175,7 @@ namespace BibliotecaMenu.Services
                 return false;
             }
 
-            encontrado.FechaDevolucion = DateTime.Now;
-            encontrado.Estado = EstadoPrestamo.Devuelto;
-            encontrado.PrestamoActivo = false;
-
-            bool actualizado = _prestamoRepository.Actualizar(encontrado);
-            if (!actualizado)
-            {
-                return false;
-            }
-
-            Libro? libro = _libroRepository.ObtenerPorId(encontrado.LibroId);
-            if (libro != null)
-            {
-                libro.Disponible = true;
-                _libroRepository.Actualizar(libro);
-            }
-
-            return true;
+            return _prestamoRepository.RegistrarDevolucionConTransaccion(idPrestamo, DateTime.Now);
         }
 
         // ELIMINAR PRESTAMO
