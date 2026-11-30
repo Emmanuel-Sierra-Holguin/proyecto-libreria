@@ -5,6 +5,7 @@ using System.Linq;
 using BibliotecaMenu.Data;
 using BibliotecaMenu.Models;
 using BibliotecaMenu.Repositories;
+using Microsoft.Data.Sqlite;
 
 namespace BibliotecaMenu.Services
 {
@@ -42,19 +43,16 @@ namespace BibliotecaMenu.Services
             _database = database;
         }
 
-        // CREAR / REGISTRAR PRESTAMO (TRANSACCIONAL)
         public bool CrearPrestamo(Libro libro, Usuario usuario, int diasPlazo = 7)
         {
             if (libro == null || usuario == null)
             {
                 throw new ArgumentException("El libro y el usuario son obligatorios.");
             }
-
             if (!usuario.Activo)
             {
                 throw new InvalidOperationException("El usuario está inactivo y no puede solicitar préstamos.");
             }
-
             if (!libro.Disponible)
             {
                 throw new LibroNoDisponibleException($"El libro '{libro.Titulo ?? string.Empty}' no está disponible.");
@@ -72,13 +70,11 @@ namespace BibliotecaMenu.Services
             return true;
         }
 
-        // VERIFICA SI EL USUARIO TIENE ALGUN PRESTAMO PENDIENTE DE DEVOLUCION
         public bool TienePrestamoActivoUsuario(long usuarioId)
         {
             foreach (Prestamo prestamo in _prestamoRepository.ObtenerTodos())
             {
                 prestamo.EstaVencido();
-
                 if (prestamo.UsuarioId == usuarioId &&
                     prestamo.PrestamoActivo &&
                     prestamo.Estado != EstadoPrestamo.Devuelto)
@@ -86,11 +82,9 @@ namespace BibliotecaMenu.Services
                     return true;
                 }
             }
-
             return false;
         }
 
-        // OBTENER TODOS LOS PRESTAMOS
         public List<Prestamo> ObtenerTodos()
         {
             List<Prestamo> lista = _prestamoRepository.ObtenerTodos().ToList();
@@ -98,25 +92,20 @@ namespace BibliotecaMenu.Services
             {
                 prestamo.EstaVencido();
             }
-
             return lista;
         }
 
-        // BUSQUEDAS POR CRITERIOS
         public List<Prestamo> ObtenerActivos()
         {
             List<Prestamo> activos = new List<Prestamo>();
-
             foreach (Prestamo prestamo in _prestamoRepository.ObtenerTodos())
             {
                 prestamo.EstaVencido();
-
                 if (prestamo.PrestamoActivo && prestamo.Estado == EstadoPrestamo.Activo)
                 {
                     activos.Add(prestamo);
                 }
             }
-
             return activos;
         }
 
@@ -130,7 +119,6 @@ namespace BibliotecaMenu.Services
         public List<Prestamo> ObtenerVencidos()
         {
             List<Prestamo> vencidos = new List<Prestamo>();
-
             foreach (Prestamo prestamo in _prestamoRepository.ObtenerTodos())
             {
                 if (prestamo.EstaVencido())
@@ -138,7 +126,6 @@ namespace BibliotecaMenu.Services
                     vencidos.Add(prestamo);
                 }
             }
-
             return vencidos;
         }
 
@@ -149,11 +136,9 @@ namespace BibliotecaMenu.Services
             {
                 prestamo.EstaVencido();
             }
-
             return prestamo;
         }
 
-        // ORDENAR PRESTAMOS POR FECHA LIMITE
         public List<Prestamo> OrdenarPorFechaLimite()
         {
             return _prestamoRepository.ObtenerTodos()
@@ -161,7 +146,6 @@ namespace BibliotecaMenu.Services
                 .ToList();
         }
 
-        // REGISTRAR DEVOLUCION (TRANSACCIONAL)
         public bool RegistrarDevolucion(long idPrestamo)
         {
             Prestamo? encontrado = _prestamoRepository.ObtenerPorId(idPrestamo);
@@ -169,7 +153,6 @@ namespace BibliotecaMenu.Services
             {
                 return false;
             }
-
             if (encontrado.Estado == EstadoPrestamo.Devuelto || !encontrado.PrestamoActivo)
             {
                 return false;
@@ -178,7 +161,6 @@ namespace BibliotecaMenu.Services
             return _prestamoRepository.RegistrarDevolucionConTransaccion(idPrestamo, DateTime.Now);
         }
 
-        // ELIMINAR PRESTAMO
         public bool EliminarPrestamo(long idPrestamo)
         {
             Prestamo? encontrado = _prestamoRepository.ObtenerPorId(idPrestamo);
@@ -187,28 +169,44 @@ namespace BibliotecaMenu.Services
                 return false;
             }
 
-            if (encontrado.PrestamoActivo)
+            using var connection = _database.GetConnection();
+            using var transaction = connection.BeginTransaction();
+            try
             {
-                Libro? libro = _libroRepository.ObtenerPorId(encontrado.LibroId);
-                if (libro != null)
+                if (encontrado.PrestamoActivo && encontrado.Estado != EstadoPrestamo.Devuelto)
                 {
-                    libro.Disponible = true;
-                    _libroRepository.Actualizar(libro);
+                    using var cmdLibro = connection.CreateCommand();
+                    cmdLibro.Transaction = transaction;
+                    cmdLibro.CommandText = "UPDATE libros SET disponible = 1 WHERE id = @libro_id;";
+                    cmdLibro.Parameters.AddWithValue("@libro_id", encontrado.LibroId);
+                    cmdLibro.ExecuteNonQuery();
                 }
-            }
 
-            return _prestamoRepository.Eliminar(idPrestamo);
+                int filasEliminadas;
+                using (var cmdDelete = connection.CreateCommand())
+                {
+                    cmdDelete.Transaction = transaction;
+                    cmdDelete.CommandText = "DELETE FROM prestamos WHERE id = @id;";
+                    cmdDelete.Parameters.AddWithValue("@id", idPrestamo);
+                    filasEliminadas = cmdDelete.ExecuteNonQuery();
+                }
+
+                transaction.Commit();
+                return filasEliminadas > 0;
+            }
+            catch
+            {
+                transaction.Rollback();
+                throw;
+            }
         }
 
-        // KPIs (Contadores y estadísticas de préstamos)
         public int TotalPrestamos()
         {
             const string sql = "SELECT COUNT(*) FROM prestamos;";
-
             using var connection = _database.GetConnection();
             using var command = connection.CreateCommand();
             command.CommandText = sql;
-
             object? result = command.ExecuteScalar();
             return result is null or DBNull
                 ? 0
@@ -217,16 +215,7 @@ namespace BibliotecaMenu.Services
 
         public int PrestamosActivos()
         {
-            const string sql = "SELECT COUNT(*) FROM prestamos WHERE lower(estado) = 'activo';";
-
-            using var connection = _database.GetConnection();
-            using var command = connection.CreateCommand();
-            command.CommandText = sql;
-
-            object? result = command.ExecuteScalar();
-            return result is null or DBNull
-                ? 0
-                : Convert.ToInt32(result, CultureInfo.InvariantCulture);
+            return ObtenerActivos().Count;
         }
 
         public int PrestamosDevueltos()

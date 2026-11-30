@@ -3,6 +3,12 @@
 ##
 ## Get latest from `dotnet new gitignore`
 
+# Bases de datos locales SQLite
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+
 # dotenv files
 .env
 
