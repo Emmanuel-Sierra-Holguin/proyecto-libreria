@@ -416,16 +416,25 @@ OPCIONES:
 
             Console.WriteLine("\nLibro encontrado:");
             Console.WriteLine(libro.ResumenCorto());
-            if (!Confirmar("¿Seguro que deseas eliminarlo? (si/no): "))
+            if (!PedirSiNo("¿Seguro que deseas eliminarlo? (si/no): ", out bool confirmar))
+            return;
+            if (!confirmar)
             {
                 Console.WriteLine("\nEliminación cancelada.");
                 ShowReturnMenu();
                 return;
-            }
-
-            bool eliminado = _libroService.EliminarLibro(id);
-            Console.WriteLine(eliminado ? "\n¡Libro eliminado exitosamente!" : "\nNo se pudo eliminar el libro.");
-            ShowReturnMenu();
+                }
+            try
+            {
+                bool eliminado = _libroService.EliminarLibro(id);
+                Console.WriteLine(eliminado ? "\n¡Libro eliminado exitosamente!" : "\nNo se pudo eliminar el libro.");
+                ShowReturnMenu();
+                }
+                catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+                    {
+                        MostrarError("No se puede eliminar el libro porque tiene préstamos asociados en el historial.");
+                        return;
+                }
         }
 
         // ==========================================
@@ -494,7 +503,8 @@ OPCIONES:
                 return;
             }
 
-            bool activo = Confirmar("¿Activar usuario? (Si/No): ");
+            if (!PedirSiNo("¿Activar usuario? (Si/No): ", out bool activo))
+            return;
 
             try
             {
@@ -725,12 +735,14 @@ OPCIONES:
 
             Console.WriteLine("\nUsuario encontrado:");
             Console.WriteLine(usuario.ResumenCorto());
-            if (!Confirmar("¿Seguro que deseas eliminarlo? (si/no): "))
+            if (!PedirSiNo("¿Seguro que deseas eliminarlo? (si/no): ", out bool confirmar))
+            return;
+            if (!confirmar)
             {
                 Console.WriteLine("\nEliminación cancelada.");
                 ShowReturnMenu();
                 return;
-            }
+                }
 
             bool eliminado = _usuarioService.EliminarUsuario(usuario.Id);
             Console.WriteLine(eliminado ? "\n¡Usuario eliminado con éxito!" : "\nNo se pudo eliminar el usuario.");
@@ -978,12 +990,14 @@ OPCIÓN:
 
             Console.WriteLine("\nPréstamo encontrado:");
             Console.WriteLine(prestamo.ResumenCorto());
-            if (!Confirmar("¿Seguro que deseas eliminarlo? (si/no): "))
+            if (!PedirSiNo("¿Seguro que deseas eliminarlo? (si/no): ", out bool confirmar))
+            return;
+            if (!confirmar)
             {
                 Console.WriteLine("\nEliminación cancelada.");
                 ShowReturnMenu();
                 return;
-            }
+                }
 
             bool eliminado = _prestamoService.EliminarPrestamo(prestamo.Id);
             Console.WriteLine(eliminado ? "\n¡Registro de préstamo eliminado con éxito!" : "\nNo se pudo eliminar el préstamo.");
@@ -1414,14 +1428,22 @@ Total de préstamos:         {totalPrestamos}
 ¡Hasta pronto!");
         }
 
-        // ==========================================
-        // EJEMPLO ARRAY VS LIST<T> (EV08)
-        // ==========================================
+        // =========================================================================
+        // 7. COMPARACIÓN ARRAY vs LIST<T> (EV08)
+        // Ejemplo usando Array y el mismo ejemplo usando List<T>, con explicación
+        // técnica en comentarios. No requiere carpetas adicionales en el proyecto.
+        // =========================================================================
         static void CompararArrayVsList()
         {
             Console.Clear();
             Console.WriteLine("=== COMPARACIÓN ARRAY vs LIST<T> ===");
 
+            // 1) EJEMPLO USANDO ARRAY (tamaño fijo definido al instanciar)
+            // Un array tiene longitud fija desde su creación: aquí reservamos 3 posiciones.
+            // Ventaja: acceso directo por índice muy rápido y estructura simple.
+            // Limitación: si quieres agregar un 4.º elemento, no puedes "hacerlo crecer"
+            // directamente; si accedes o asignas fuera de rango (índice >= Length),
+            // C# lanza IndexOutOfRangeException.
             string[] codigosLibrosArray = new string[3];
             codigosLibrosArray[0] = "LIB-101";
             codigosLibrosArray[1] = "LIB-102";
@@ -1433,13 +1455,20 @@ Total de préstamos:         {totalPrestamos}
                 Console.WriteLine($"  - Índice {i}: {codigosLibrosArray[i]}");
             }
 
+            // 2) MISMO EJEMPLO USANDO LIST<T> (colección dinámica genérica)
+            // List<T> gestiona internamente un arreglo y lo redimensiona automáticamente
+            // cuando agregas o quitas elementos.
+            // Ventaja: permite Add(), Remove(), Count, Sort() y búsquedas sin fijar
+            // un tamaño rígido de antemano (por eso se usa en LibroService,
+            // UsuarioService y PrestamoService).
+            // Limitación: tiene una ligera sobrecarga al redimensionar cuando crece.
             List<string> codigosLibrosLista = new List<string>
             {
                 "LIB-101",
                 "LIB-102",
                 "LIB-103"
             };
-            codigosLibrosLista.Add("LIB-104");
+            codigosLibrosLista.Add("LIB-104"); // Crece dinámicamente sin error de tamaño fijo
 
             Console.WriteLine($"\n[List<string>] Colección dinámica (Count = {codigosLibrosLista.Count}):");
             foreach (string codigo in codigosLibrosLista)
@@ -1447,7 +1476,7 @@ Total de préstamos:         {totalPrestamos}
                 Console.WriteLine($"  - Elemento: {codigo}");
             }
 
-            Console.WriteLine("\nEjemplo de Array vs List<T> ejecutado.");
+            Console.WriteLine("\nEjemplo de Array vs List<T> ejecutado. Revisa los comentarios en el código para el detalle técnico.");
             ShowReturnMenu();
         }
 
@@ -1471,12 +1500,6 @@ Total de préstamos:         {totalPrestamos}
             }
 
             return true;
-        }
-
-        static bool Confirmar(string mensaje)
-        {
-            string respuesta = LeerTexto(mensaje).ToLowerInvariant();
-            return respuesta is "si" or "sí" or "s";
         }
 
         static void MostrarError(string mensaje)
@@ -1533,5 +1556,26 @@ Total de préstamos:         {totalPrestamos}
 
             ShowReturnMenu();
         }
+        static bool PedirSiNo(string mensaje, out bool valor)
+        {
+    Console.Write(mensaje);
+    string r = (Console.ReadLine() ?? "").Trim().ToLower();
+    if (r == "si")
+    {
+        valor = true;
+        return true;
+    }
+
+    if (r == "no")
+    {
+        valor = false;
+        return true;
+    }
+
+    Console.WriteLine("\n[AVISO]: Escribir si o no.");
+    ShowReturnMenu();
+    valor = false;
+    return false;
+    }
     }
 }
